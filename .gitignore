@@ -1,0 +1,6 @@
+﻿node_modules/
+.env
+backend/.env
+frontend/.env
+private_storage/
+backend/private_storage/
