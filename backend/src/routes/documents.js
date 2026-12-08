@@ -506,7 +506,8 @@ documentsRouter.get('/:id/view', async (req, res, next) => {
       },
     });
 
-    const allowedOrigin = process.env.CORS_ORIGIN || 'http://localhost:5173';
+    const allowedOrigin =
+      process.env.FRONTEND_URL || process.env.CORS_ORIGIN || 'http://localhost:5173';
     res.removeHeader('X-Frame-Options');
     res.setHeader('Content-Security-Policy', `frame-ancestors 'self' ${allowedOrigin}`);
     res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');

@@ -2,8 +2,6 @@ import { Router } from 'express';
 import bcrypt from 'bcrypt';
 import { pool, withTransaction } from '../db/pool.js';
 import {
-  getAuthCookieOptions,
-  getClearCookieOptions,
   getCookieName,
   requireAuth,
   signAuthToken,
@@ -11,6 +9,27 @@ import {
 import { recordAuditLog } from '../utils/audit.js';
 
 const router = Router();
+
+function getCookieOptions() {
+  const isProduction = process.env.NODE_ENV === 'production';
+  return {
+    httpOnly: true,
+    secure: isProduction,
+    sameSite: isProduction ? 'none' : 'lax',
+    path: '/',
+    maxAge: 7 * 24 * 60 * 60 * 1000,
+  };
+}
+
+function getClearCookieOptions() {
+  const isProduction = process.env.NODE_ENV === 'production';
+  return {
+    httpOnly: true,
+    secure: isProduction,
+    sameSite: isProduction ? 'none' : 'lax',
+    path: '/',
+  };
+}
 
 const BCRYPT_ROUNDS = 12;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -75,7 +94,7 @@ router.post('/register', async (req, res, next) => {
     });
 
     const token = signAuthToken(user);
-    res.cookie(getCookieName(), token, getAuthCookieOptions());
+    res.cookie(getCookieName(), token, getCookieOptions());
 
     return res.status(201).json({ user });
   } catch (error) {
@@ -129,7 +148,7 @@ router.post('/login', async (req, res, next) => {
     };
 
     const token = signAuthToken(user);
-    res.cookie(getCookieName(), token, getAuthCookieOptions());
+    res.cookie(getCookieName(), token, getCookieOptions());
 
     return res.status(200).json({ user });
   } catch (error) {

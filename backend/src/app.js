@@ -9,10 +9,11 @@ import documentsRoutes, { auditRouter } from './routes/documents.js';
 export function createApp() {
   const app = express();
 
+  app.set('trust proxy', 1);
   app.use(helmet());
   app.use(
     cors({
-      origin: process.env.CORS_ORIGIN || 'http://localhost:5173',
+      origin: process.env.FRONTEND_URL || process.env.CORS_ORIGIN || 'http://localhost:5173',
       credentials: true,
     })
   );
