@@ -153,7 +153,7 @@ export async function verifyAuditChain(queryable = pool) {
     if (row.prev_hash !== expectedPrevHash) {
       return {
         valid: false,
-        checkedCount: rows.length,
+        totalEntries: rows.length,
         brokenAtId: row.id,
         reason: 'prev_hash mismatch',
       };
@@ -171,7 +171,7 @@ export async function verifyAuditChain(queryable = pool) {
     if (row.entry_hash !== expectedEntryHash) {
       return {
         valid: false,
-        checkedCount: rows.length,
+        totalEntries: rows.length,
         brokenAtId: row.id,
         reason: 'entry_hash mismatch',
       };
@@ -180,5 +180,5 @@ export async function verifyAuditChain(queryable = pool) {
     expectedPrevHash = row.entry_hash;
   }
 
-  return { valid: true, checkedCount: rows.length };
+  return { valid: true, totalEntries: rows.length, brokenAtId: null };
 }

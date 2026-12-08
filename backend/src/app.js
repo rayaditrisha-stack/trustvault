@@ -4,6 +4,7 @@ import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import helmet from 'helmet';
 import authRoutes from './routes/auth.js';
+import documentsRoutes, { auditRouter } from './routes/documents.js';
 
 export function createApp() {
   const app = express();
@@ -23,6 +24,8 @@ export function createApp() {
   });
 
   app.use('/api/auth', authRoutes);
+  app.use('/api/documents', documentsRoutes);
+  app.use('/api/audit', auditRouter);
 
   app.use((_req, res) => {
     res.status(404).json({ error: 'Not found' });

@@ -92,7 +92,7 @@ describe('audit hash utilities', () => {
         return { rows: storedRows };
       },
     });
-    assert.deepEqual(verification, { valid: true, checkedCount: 2 });
+    assert.deepEqual(verification, { valid: true, totalEntries: 2, brokenAtId: null });
 
     // Tamper with a row and confirm verification detects it
     storedRows[0].metadata = { b: 999, a: 1 };
