@@ -506,6 +506,10 @@ documentsRouter.get('/:id/view', async (req, res, next) => {
       },
     });
 
+    const allowedOrigin = process.env.CORS_ORIGIN || 'http://localhost:5173';
+    res.removeHeader('X-Frame-Options');
+    res.setHeader('Content-Security-Policy', `frame-ancestors 'self' ${allowedOrigin}`);
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
     res.setHeader('Content-Type', doc.mime_type || 'application/octet-stream');
     res.setHeader('Content-Disposition', buildContentDisposition('inline', doc.original_filename));
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -614,9 +618,11 @@ documentsRouter.get('/:id/audit', async (req, res, next) => {
 
     const logsResult = await pool.query(
       `SELECT a.id, a.actor_id, u.email AS actor_email, a.action, a.document_id,
+              COALESCE(d.title, a.metadata->>'title') AS document_title,
               a.metadata, a.prev_hash, a.entry_hash, a.created_at
        FROM audit_logs a
        LEFT JOIN users u ON u.id = a.actor_id
+       LEFT JOIN documents d ON d.id = a.document_id
        WHERE a.document_id = $1
        ORDER BY a.id DESC`,
       [doc.id]
@@ -628,9 +634,42 @@ documentsRouter.get('/:id/audit', async (req, res, next) => {
   }
 });
 
-// 9b. GET /api/audit/verify
+// 9b. GET /api/audit & GET /api/audit/verify
 const auditRouter = Router();
 auditRouter.use(requireAuth);
+
+auditRouter.get('/', async (req, res, next) => {
+  try {
+    const isAdmin = req.user.role === 'ADMIN';
+    const logsResult = isAdmin
+      ? await pool.query(
+          `SELECT a.id, a.actor_id, u.email AS actor_email, a.action, a.document_id,
+                  COALESCE(d.title, a.metadata->>'title') AS document_title,
+                  a.metadata, a.prev_hash, a.entry_hash, a.created_at
+           FROM audit_logs a
+           LEFT JOIN users u ON u.id = a.actor_id
+           LEFT JOIN documents d ON d.id = a.document_id
+           ORDER BY a.id DESC
+           LIMIT 200`
+        )
+      : await pool.query(
+          `SELECT a.id, a.actor_id, u.email AS actor_email, a.action, a.document_id,
+                  COALESCE(d.title, a.metadata->>'title') AS document_title,
+                  a.metadata, a.prev_hash, a.entry_hash, a.created_at
+           FROM audit_logs a
+           LEFT JOIN users u ON u.id = a.actor_id
+           LEFT JOIN documents d ON d.id = a.document_id
+           WHERE a.actor_id = $1 OR d.owner_id = $1
+           ORDER BY a.id DESC
+           LIMIT 200`,
+          [req.user.id]
+        );
+
+    return res.status(200).json({ logs: logsResult.rows });
+  } catch (error) {
+    return next(error);
+  }
+});
 
 auditRouter.get('/verify', async (_req, res, next) => {
   try {

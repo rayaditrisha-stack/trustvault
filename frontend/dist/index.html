@@ -4,10 +4,20 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>TrustVault — Secure Document Sharing</title>
-    <script type="module" crossorigin src="/assets/index-DESBKZRc.js"></script>
-    <link rel="stylesheet" crossorigin href="/assets/index-C6uMuYQH.css">
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('trustvault_theme') || 'system';
+          var prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+          var isDark = saved === 'dark' || (saved === 'system' && prefersDark);
+          document.documentElement.classList.toggle('dark', isDark);
+        } catch (_) {}
+      })();
+    </script>
+    <script type="module" crossorigin src="/assets/index-D7WKNhvv.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-C1Q74T28.css">
   </head>
-  <body class="bg-slate-950 text-slate-100 antialiased">
+  <body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 antialiased transition-colors duration-150">
     <div id="root"></div>
   </body>
 </html>

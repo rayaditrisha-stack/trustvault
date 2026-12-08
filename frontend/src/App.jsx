@@ -1,14 +1,48 @@
-import { useEffect, useState } from 'react';
-import { authApi } from './lib/api.js';
+import { useCallback, useEffect, useState } from 'react';
+import { AlertCircle, FolderLock, History, Users } from 'lucide-react';
+import { authApi, documentsApi } from './lib/api.js';
+import { ThemeProvider } from './context/ThemeContext.jsx';
+import Navbar from './components/Navbar.jsx';
+import AuthView from './components/AuthView.jsx';
+import MyDocumentsTab from './components/MyDocumentsTab.jsx';
+import SharedWithMeTab from './components/SharedWithMeTab.jsx';
+import AuditLedgerTab from './components/AuditLedgerTab.jsx';
+import ShareModal from './components/ShareModal.jsx';
+import DocumentViewerModal from './components/DocumentViewerModal.jsx';
 
-export default function App() {
+const TABS = [
+  { id: 'owned', label: 'My Documents', Icon: FolderLock },
+  { id: 'shared', label: 'Shared With Me', Icon: Users },
+  { id: 'audit', label: 'Audit Ledger & Integrity Verifier', Icon: History },
+];
+
+function TrustVaultApp() {
   const [user, setUser] = useState(null);
   const [checkingSession, setCheckingSession] = useState(true);
-  const [mode, setMode] = useState('login');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [error, setError] = useState('');
-  const [submitting, setSubmitting] = useState(false);
+  const [activeTab, setActiveTab] = useState('owned');
+
+  const [ownedDocs, setOwnedDocs] = useState([]);
+  const [sharedDocs, setSharedDocs] = useState([]);
+  const [loadingDocs, setLoadingDocs] = useState(false);
+  const [globalError, setGlobalError] = useState('');
+
+  const [shareModalDocId, setShareModalDocId] = useState(null);
+  const [viewerState, setViewerState] = useState(null);
+  const [auditFilterDoc, setAuditFilterDoc] = useState(null);
+
+  const loadDocuments = useCallback(async () => {
+    setLoadingDocs(true);
+    setGlobalError('');
+    try {
+      const data = await documentsApi.list();
+      setOwnedDocs(data.owned || []);
+      setSharedDocs(data.sharedWithMe || []);
+    } catch (err) {
+      setGlobalError(err.message);
+    } finally {
+      setLoadingDocs(false);
+    }
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -23,195 +57,171 @@ export default function App() {
       .finally(() => {
         if (active) setCheckingSession(false);
       });
+
     return () => {
       active = false;
     };
   }, []);
 
-  async function handleSubmit(e) {
-    e.preventDefault();
-    setError('');
-    setSubmitting(true);
-    try {
-      const data =
-        mode === 'register'
-          ? await authApi.register(email, password)
-          : await authApi.login(email, password);
-      setUser(data.user);
-      setPassword('');
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setSubmitting(false);
+  useEffect(() => {
+    if (user) {
+      loadDocuments();
+    } else {
+      setOwnedDocs([]);
+      setSharedDocs([]);
+      setShareModalDocId(null);
+      setViewerState(null);
+      setAuditFilterDoc(null);
     }
-  }
+  }, [user, loadDocuments]);
 
   async function handleLogout() {
-    setError('');
+    setGlobalError('');
     try {
       await authApi.logout();
       setUser(null);
+      setActiveTab('owned');
     } catch (err) {
-      setError(err.message);
+      setGlobalError(err.message);
     }
   }
 
+  async function handleDownload(doc) {
+    setGlobalError('');
+    try {
+      await documentsApi.downloadFile(doc);
+    } catch (err) {
+      setGlobalError(err.message);
+    }
+  }
+
+  const activeShareDoc =
+    shareModalDocId ? ownedDocs.find((d) => d.id === shareModalDocId) || null : null;
+
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
-      <header className="border-b border-slate-800/80 bg-slate-900/60 backdrop-blur">
-        <div className="mx-auto max-w-5xl px-6 py-4 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="h-9 w-9 rounded-lg bg-emerald-500/15 border border-emerald-400/30 flex items-center justify-center text-emerald-400 font-bold">
-              TV
-            </div>
-            <div>
-              <h1 className="text-lg font-semibold tracking-tight text-white">TrustVault</h1>
-              <p className="text-xs text-slate-400">Zero-trust document sharing &amp; audit ledger</p>
-            </div>
+    <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+      <Navbar user={user} onLogout={handleLogout} />
+
+      {checkingSession ? (
+        <main className="flex flex-1 items-center justify-center p-6 text-sm text-slate-500 dark:text-slate-400">
+          Verifying secure session...
+        </main>
+      ) : !user ? (
+        <AuthView onAuthenticated={(authedUser) => setUser(authedUser)} />
+      ) : (
+        <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-8 sm:px-6">
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
+            <nav
+              aria-label="Dashboard sections"
+              className="flex flex-wrap gap-2 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xs dark:border-slate-800 dark:bg-slate-900"
+            >
+              {TABS.map(({ id, label, Icon }) => {
+                const isActive = activeTab === id;
+                const badgeCount =
+                  id === 'owned'
+                    ? ownedDocs.length
+                    : id === 'shared'
+                      ? sharedDocs.length
+                      : null;
+
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setActiveTab(id)}
+                    className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition cursor-pointer sm:text-sm ${
+                      isActive
+                        ? 'bg-slate-900 text-white shadow-xs dark:bg-emerald-500 dark:text-slate-950'
+                        : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white'
+                    }`}
+                  >
+                    <Icon className="h-4 w-4" />
+                    <span>{label}</span>
+                    {badgeCount !== null && (
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                          isActive
+                            ? 'bg-white/20 text-white dark:bg-slate-950/20 dark:text-slate-950'
+                            : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                        }`}
+                      >
+                        {badgeCount}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
           </div>
 
-          {user && (
-            <div className="flex items-center gap-4">
-              <div className="text-right text-xs">
-                <p className="text-slate-200 font-medium">{user.email}</p>
-                <p className="text-emerald-400 uppercase tracking-wider">{user.role}</p>
-              </div>
-              <button
-                type="button"
-                onClick={handleLogout}
-                className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-sm font-medium text-slate-200 hover:bg-slate-700 transition cursor-pointer"
-              >
-                Sign out
-              </button>
+          {globalError && (
+            <div
+              role="alert"
+              className="mb-6 flex items-center gap-2 rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-800 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300"
+            >
+              <AlertCircle className="h-4 w-4 shrink-0" />
+              <span>{globalError}</span>
             </div>
           )}
-        </div>
-      </header>
 
-      <main className="flex-1 flex items-center justify-center px-6 py-12">
-        {checkingSession ? (
-          <div className="text-sm text-slate-400">Verifying session...</div>
-        ) : user ? (
-          <section className="w-full max-w-xl rounded-2xl border border-slate-800 bg-slate-900/70 p-8 shadow-xl">
-            <div className="inline-flex items-center gap-2 rounded-full bg-emerald-500/10 border border-emerald-500/20 px-3 py-1 text-xs font-medium text-emerald-300">
-              <span className="h-2 w-2 rounded-full bg-emerald-400" />
-              Authenticated via HttpOnly JWT Cookie
-            </div>
-            <h2 className="mt-4 text-2xl font-semibold text-white">Welcome to TrustVault</h2>
-            <p className="mt-2 text-sm text-slate-400">
-              Your session is active and recorded in the tamper-evident audit log. Document upload
-              and sharing modules can now build on this authenticated workspace.
-            </p>
+          {activeTab === 'owned' && (
+            <MyDocumentsTab
+              documents={ownedDocs}
+              loading={loadingDocs}
+              onUploaded={() => loadDocuments()}
+              onPreview={(doc, canDownload) => setViewerState({ doc, canDownload })}
+              onDownload={handleDownload}
+              onOpenShare={(doc) => setShareModalDocId(doc.id)}
+              onViewAudit={(doc) => {
+                setAuditFilterDoc(doc);
+                setActiveTab('audit');
+              }}
+              onDeleted={() => loadDocuments()}
+            />
+          )}
 
-            <dl className="mt-6 grid grid-cols-1 gap-3 rounded-xl border border-slate-800 bg-slate-950/60 p-4 text-sm sm:grid-cols-2">
-              <div>
-                <dt className="text-xs text-slate-500">User ID</dt>
-                <dd className="mt-0.5 font-mono text-xs text-slate-200 break-all">{user.id}</dd>
-              </div>
-              <div>
-                <dt className="text-xs text-slate-500">Role</dt>
-                <dd className="mt-0.5 font-medium text-slate-200">{user.role}</dd>
-              </div>
-              <div>
-                <dt className="text-xs text-slate-500">Email</dt>
-                <dd className="mt-0.5 text-slate-200">{user.email}</dd>
-              </div>
-              <div>
-                <dt className="text-xs text-slate-500">Created</dt>
-                <dd className="mt-0.5 text-slate-200">
-                  {new Date(user.created_at).toLocaleString()}
-                </dd>
-              </div>
-            </dl>
-          </section>
-        ) : (
-          <section className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900/70 p-8 shadow-xl">
-            <div className="flex rounded-lg bg-slate-950 p-1 border border-slate-800">
-              <button
-                type="button"
-                onClick={() => {
-                  setMode('login');
-                  setError('');
-                }}
-                className={`flex-1 rounded-md py-2 text-sm font-medium transition cursor-pointer ${
-                  mode === 'login'
-                    ? 'bg-slate-800 text-white shadow'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                Sign in
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMode('register');
-                  setError('');
-                }}
-                className={`flex-1 rounded-md py-2 text-sm font-medium transition cursor-pointer ${
-                  mode === 'register'
-                    ? 'bg-slate-800 text-white shadow'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                Create account
-              </button>
-            </div>
+          {activeTab === 'shared' && (
+            <SharedWithMeTab
+              documents={sharedDocs}
+              loading={loadingDocs}
+              onPreview={(doc, canDownload) => setViewerState({ doc, canDownload })}
+              onDownload={handleDownload}
+            />
+          )}
 
-            <form onSubmit={handleSubmit} className="mt-6 space-y-4">
-              <div>
-                <label htmlFor="email" className="block text-xs font-medium text-slate-300">
-                  Email address
-                </label>
-                <input
-                  id="email"
-                  type="email"
-                  required
-                  autoComplete="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="you@organization.com"
-                  className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-emerald-500 focus:outline-none"
-                />
-              </div>
+          {activeTab === 'audit' && (
+            <AuditLedgerTab
+              filterDocument={auditFilterDoc}
+              onClearFilter={() => setAuditFilterDoc(null)}
+            />
+          )}
+        </main>
+      )}
 
-              <div>
-                <label htmlFor="password" className="block text-xs font-medium text-slate-300">
-                  Password
-                </label>
-                <input
-                  id="password"
-                  type="password"
-                  required
-                  minLength={mode === 'register' ? 8 : 1}
-                  autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder={mode === 'register' ? 'Minimum 8 characters' : 'Enter your password'}
-                  className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-emerald-500 focus:outline-none"
-                />
-              </div>
+      {activeShareDoc && (
+        <ShareModal
+          document={activeShareDoc}
+          onClose={() => setShareModalDocId(null)}
+          onUpdated={loadDocuments}
+        />
+      )}
 
-              {error && (
-                <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-300">
-                  {error}
-                </div>
-              )}
-
-              <button
-                type="submit"
-                disabled={submitting}
-                className="w-full rounded-lg bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50 transition cursor-pointer"
-              >
-                {submitting
-                  ? 'Please wait...'
-                  : mode === 'register'
-                    ? 'Create TrustVault account'
-                    : 'Sign in to TrustVault'}
-              </button>
-            </form>
-          </section>
-        )}
-      </main>
+      {viewerState && (
+        <DocumentViewerModal
+          document={viewerState.doc}
+          canDownload={viewerState.canDownload}
+          onClose={() => setViewerState(null)}
+          onDownload={handleDownload}
+        />
+      )}
     </div>
+  );
+}
+
+export default function App() {
+  return (
+    <ThemeProvider>
+      <TrustVaultApp />
+    </ThemeProvider>
   );
 }

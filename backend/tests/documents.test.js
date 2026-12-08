@@ -191,16 +191,24 @@ describe('document management, access control, and audit endpoints', () => {
       }
 
       if (normalized.includes('FROM audit_logs a LEFT JOIN users u')) {
-        const docId = params[0];
-        const rows = auditLogs
-          .filter((a) => a.document_id === docId)
-          .slice()
-          .reverse()
-          .map((a) => ({
+        let rows = auditLogs.slice().reverse();
+        if (normalized.includes('WHERE a.document_id = $1')) {
+          rows = rows.filter((a) => a.document_id === params[0]);
+        } else if (normalized.includes('WHERE a.actor_id = $1 OR d.owner_id = $1')) {
+          rows = rows.filter((a) => {
+            const doc = a.document_id ? documents.get(a.document_id) : null;
+            return a.actor_id === params[0] || (doc && doc.owner_id === params[0]);
+          });
+        }
+        const enriched = rows.map((a) => {
+          const doc = a.document_id ? documents.get(a.document_id) : null;
+          return {
             ...a,
             actor_email: users.get(a.actor_id)?.email || null,
-          }));
-        return { rowCount: rows.length, rows };
+            document_title: doc?.title || a.metadata?.title || null,
+          };
+        });
+        return { rowCount: enriched.length, rows: enriched };
       }
 
       if (normalized.includes('FROM audit_logs ORDER BY id ASC')) {
@@ -326,6 +334,8 @@ describe('document management, access control, and audit endpoints', () => {
     });
     assert.equal(viewRes.status, 200);
     assert.match(viewRes.headers.get('content-disposition'), /^inline;/);
+    assert.equal(viewRes.headers.get('x-frame-options'), null);
+    assert.equal(viewRes.headers.get('cross-origin-resource-policy'), 'cross-origin');
     assert.equal(await viewRes.text(), 'Top Secret Content');
     assert.equal(auditLogs.at(-1).action, 'VIEW');
 
@@ -422,6 +432,14 @@ describe('document management, access control, and audit endpoints', () => {
     assert.equal(auditLogs.at(-1).action, 'DELETE');
     const remainingFiles = await fs.readdir(tempStorageDir);
     assert.equal(remainingFiles.length, 0);
+
+    // /api/audit lists user-scoped and admin-scoped logs
+    const ownerLedgerRes = await fetch(`${baseUrl}/api/audit`, {
+      headers: { Cookie: cookieFor(owner) },
+    });
+    assert.equal(ownerLedgerRes.status, 200);
+    const ownerLedgerBody = await ownerLedgerRes.json();
+    assert.ok(ownerLedgerBody.logs.length >= 2);
 
     // /api/audit/verify passes
     const verifyRes = await fetch(`${baseUrl}/api/audit/verify`, {
